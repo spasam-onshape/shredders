@@ -36,6 +36,10 @@ elif [ $1 == "block" ] ; then
     lxc exec $host -- nft add rule inet filter input tcp dport 11211 drop
 elif [ $1 == "unblock" ] ; then
     lxc exec $host -- nft flush table inet filter
+elif [ $1 == "slowreload" ] ; then
+    lxc exec $host -- touch /tmp/slowreload
+elif [ $1 == "fastreload" ] ; then
+    lxc exec $host -- rm -f /tmp/slowreload
 elif [ $1 == "reload" ] ; then
     lxc exec mc-proxy -- bash -c 'kill -SIGHUP `cat /tmp/memcached.pid`'
 fi

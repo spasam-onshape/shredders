@@ -4,8 +4,20 @@ local perzone = 10
 local S_NEAR_TIMEOUT <const> = 1
 local S_ALL_TIMEOUT <const> = 2
 
+-- "node-ctrl.sh slowreload" creates this file to make each config load take
+-- a while, so SIGHUPs arrive while the config thread is still busy.
+local SLOW_RELOAD_FILE <const> = "/tmp/slowreload"
+local SLOW_RELOAD_SECS <const> = 1.5
+
 function mcp_config_pools()
     local srv = mcp.backend
+
+    local slow = io.open(SLOW_RELOAD_FILE, "r")
+    if slow then
+        slow:close()
+        local stop = os.clock() + SLOW_RELOAD_SECS
+        while os.clock() < stop do end
+    end
 
     mcp.add_stat(S_NEAR_TIMEOUT, "read_timeout")
     mcp.add_stat(S_ALL_TIMEOUT, "write_timeout")
@@ -83,6 +95,7 @@ function new_basic_factory(arg, func)
 
     o.wait = arg.wait
     o.msg = arg.msg
+    o.max_pending = arg.max_pending
     if arg.list then
         for _, v in pairs(arg.list) do
             table.insert(o.t, fgen:new_handle(v))
@@ -90,7 +103,7 @@ function new_basic_factory(arg, func)
         end
     end
 
-    fgen:ready({ f = func, a = o, n = arg.name})
+    fgen:ready({ f = func, a = o, n = arg.name, u = arg.u })
     return fgen
 end
 
@@ -224,6 +237,45 @@ function onewait_gen(rctx, arg)
     end
 end
 
+-- Answer the client at once with a "null" response and leave the children
+-- running in the background, like routelib's route_allasync. With
+-- max_pending set and mcp.active_requests() available, wait for the children
+-- (briefly) instead while the worker has too many requests in flight.
+function async_gen(rctx, arg)
+    local t = arg.t
+    local c = arg.c
+    local max_pending = arg.max_pending
+    local active = mcp.active_requests
+    local mut = mcp.res_mutator_new({ t = "resnull", idx = 1 })
+    local nres = rctx:response_new()
+
+    return function(r)
+        rctx:enqueue(r, t)
+        if max_pending and active and active() > max_pending then
+            rctx:wait_cond(c, mcp.WAIT_ANY, 0.05)
+        else
+            rctx:wait_cond(0)
+        end
+        mut(nres, r)
+        return nres
+    end
+end
+
+-- Send to the first handle, then to the second once the first returns. Under
+-- async_gen the second request is queued after the client already has its
+-- answer (and may have disconnected).
+function twostep_gen(rctx, arg)
+    local t = arg.t
+    if arg.c ~= 2 then
+        error("must pass two items to twostep_gen")
+    end
+
+    return function(r)
+        rctx:enqueue_and_wait(r, t[1])
+        return rctx:enqueue_and_wait(r, t[2])
+    end
+end
+
 function gc_gen(rctx, arg)
     return function(r)
         local k = r:key()
@@ -259,6 +311,16 @@ function mcp_config_routes(conf)
     -- get a subrctx that itself has an early return + late returns
     local f_onewaitfg = new_basic_factory({ list = { f_cluster, f_zonegood }, name = "onewait" }, onewait_gen)
 
+    -- background (answer-first) fan-out tests
+    local f_async = new_basic_factory({ list = { conf.z1, conf.z2, conf.z3 }, name = "async", u = 1 }, async_gen)
+    -- same, with back-pressure when the worker is busy (needs mcp.active_requests)
+    local f_asyncbp = new_basic_factory({ list = { conf.z1, conf.z2, conf.z3 }, name = "asyncbp", max_pending = 2000, u = 1 }, async_gen)
+    -- a background subrctx that issues its second request after the client was answered
+    local f_twostep = new_basic_factory({ list = { conf.cluster, conf.cluster }, name = "twostep" }, twostep_gen)
+    local f_wtwostep = new_basic_factory({ list = { conf.wcluster, conf.wcluster }, name = "wtwostep" }, twostep_gen)
+    local f_asynclate = new_basic_factory({ list = { f_twostep }, name = "asynclate", u = 1 }, async_gen)
+    local f_wasynclate = new_basic_factory({ list = { f_wtwostep }, name = "wasynclate", u = 1 }, async_gen)
+
     local map = {
         ["gc"] = new_basic_factory({ name = "gc" }, gc_gen),
         ["cluster"] = f_cluster,
@@ -278,6 +340,10 @@ function mcp_config_routes(conf)
         ["onewaitwc"] = f_onewaitwc,
         ["onewait"] = f_onewait,
         ["onewaitfg"] = f_onewaitfg,
+        ["async"] = f_async,
+        ["asyncbp"] = f_asyncbp,
+        ["asynclate"] = f_asynclate,
+        ["wasynclate"] = f_wasynclate,
         ["internal"] = new_basic_factory({ list = { mcp.internal_handler }, name = "internal" }, direct_gen),
         ["internalold"] = new_basic_factory({ name = "internal" }, internal_gen),
         ["internalext"] = new_basic_factory({ name = "internal" }, internal_gen),

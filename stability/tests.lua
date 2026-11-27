@@ -110,7 +110,7 @@ local test_main = {
         return { { func = "stability_warm", limit = main_keys, prefix = p, vsize = 100 } }
     end,
     vn = "prefix",
-    v = { "cluster", "ccluster", "wcluster", "wccluster", "wzone", "zone", "zonegood", "wzonegood", "subcluster", "subwcluster", "onewaitwc", "onewait", "onewaitfg", "internalold", "internal", "internalext" },
+    v = { "cluster", "ccluster", "wcluster", "wccluster", "wzone", "zone", "zonegood", "wzonegood", "subcluster", "subwcluster", "onewaitwc", "onewait", "onewaitfg", "internalold", "internal", "internalext", "async", "asynclate", "wasynclate" },
     t = {
         { n = "getters",
           f = function(r)
@@ -284,7 +284,7 @@ local test_fault = {
         return {}
     end,
     vn = "prefix",
-    v = { "cluster", "ccluster", "wcluster", "zone", "zonegood", "wzonegood", "subcluster", "subwcluster", "onewaitwc", "onewaitfg" },
+    v = { "cluster", "ccluster", "wcluster", "zone", "zonegood", "wzonegood", "subcluster", "subwcluster", "onewaitwc", "onewaitfg", "async", "asyncbp", "asynclate", "wasynclate" },
     t = {
         {
             n = "reload",
@@ -323,6 +323,37 @@ local test_fault = {
                 r:maint({ func = "runner_reload", clients = 1, rate_limit = 1 }, fault)
                 go(r)
                 nodectrl("clear mc-node1")
+            end
+        },
+        {
+            -- config loads take longer than the SIGHUP interval, so most
+            -- SIGHUPs arrive while the config thread is busy. Compare the
+            -- proxy_conf watcher lines with the number of SIGHUPs sent.
+            n = "reloadbusy",
+            f = function(r)
+                fault.prefix = pfx(r)
+                nodectrl("slowreload mc-proxy")
+                r:work({ func = "runner_metaget", clients = clients, rate_limit = 50000, init = true }, fault)
+                r:work({ func = "runner_metaset", clients = clients, rate_limit = 5000 }, fault)
+                r:stats({ func = "runner_watcher", custom = true }, { watchers = "proxyevents" })
+                r:maint({ func = "runner_reload", clients = 1, rate_limit = 1 }, fault)
+                go(r)
+                nodectrl("fastreload mc-proxy")
+            end
+        },
+        {
+            -- clients reconnect constantly while a backend is blocked on and
+            -- off, so background requests outlive their client connection.
+            n = "reconnblock",
+            f = function(r)
+                fault.prefix = pfx(r)
+                r:work({ func = "runner_metaget", clients = clients_high, rate_limit = 50000, reconn_every = 3, init = true }, fault)
+                r:work({ func = "runner_metaset", clients = clients_high, rate_limit = 5000, reconn_every = 3 }, fault)
+                r:stats({ func = "runner_watcher", custom = true }, { watchers = "proxyevents" })
+                r:maint({ func = "runner_block", clients = 1, rate_limit = 1, period = 2000 },
+                    { node = "mc-node1", _c = 0 })
+                go(r)
+                nodectrl("unblock mc-node1")
             end
         },
         {
