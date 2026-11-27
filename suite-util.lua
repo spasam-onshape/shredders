@@ -1,5 +1,5 @@
 -- TODO: get homedir from os.getenv?
-local BASEDIR <const> = "/home/buildbot/test/conf"
+local BASEDIR <const> = os.getenv("SHREDDERS_CONF") or "/home/buildbot/test/conf"
 
 -- FIXME: should load these during config stage via callouts to dig.
 -- they don't change in practice though, so low priority.

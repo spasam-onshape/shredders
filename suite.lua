@@ -2,8 +2,6 @@ require("suite-util")
 require("suite-lib")
 require("suite-performance-lib")
 require("suite-stability-lib")
-local test_p = require("suite-performance-tests")
-local test_ext = require("suite-extstore-tests")
 
 function help()
     local msg =[[
