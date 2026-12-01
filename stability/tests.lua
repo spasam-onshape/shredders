@@ -410,6 +410,34 @@ local test_fault = {
     } -- t
 }
 
+-- config loads alternate between good and failing (in the pools or the routes
+-- phase) while SIGHUPs arrive every second. Run each phase in its own
+-- invocation: a proxy that dies on a bad reload ends the run.
+local test_reloaderr = {
+    n = "reloaderr",
+    w = function(r)
+        return {}
+    end,
+    vn = "phase",
+    v = { "pools", "routes" },
+    t = {
+        {
+            n = "cluster",
+            f = function(r)
+                fault.prefix = "/cluster/"
+                r:work({ func = "runner_metaget", clients = clients, rate_limit = 50000, init = true }, fault)
+                r:work({ func = "runner_metaset", clients = clients, rate_limit = 5000 }, fault)
+                r:stats({ func = "runner_watcher", custom = true }, { watchers = "proxyevents" })
+                r:maint({ func = "runner_reload", clients = 1, rate_limit = 1 }, fault)
+                r:maint({ func = "runner_badreload", clients = 1, rate_limit = 1, rate_period = 3000 },
+                    { node = "mc-proxy", phase = r:key("phase"), _c = 0 })
+                go(r, "/cluster/")
+                nodectrl("goodreload mc-proxy")
+            end
+        },
+    }
+}
+
 return {
     s = function()
         -- Start mc on all nodes
@@ -430,5 +458,6 @@ return {
         test_main,
         test_bwlimit,
         test_fault,
+        test_reloaderr,
     }
 }

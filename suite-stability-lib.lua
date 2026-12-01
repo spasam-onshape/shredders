@@ -384,6 +384,53 @@ function runner_reload(a)
     nodectrl("reload mc-proxy")
 end
 
+-- toggle a forced config error (in phase a.phase) on and off, once per call.
+function runner_badreload(a)
+    if a._c == 0 then
+        nodectrl("badreload " .. a.node .. " " .. a.phase)
+        a._c = 1
+    else
+        nodectrl("goodreload " .. a.node)
+        a._c = 0
+    end
+end
+
+-- block a.node once, from call a.start for a.length calls (seconds at
+-- rate_limit = 1), then unblock it.
+function runner_partition(a)
+    a._n = (a._n or 0) + 1
+    if a._n == a.start then
+        print("partition: block", a.node)
+        nodectrl("block " .. a.node)
+    elseif a._n == a.start + a.length then
+        print("partition: unblock", a.node)
+        nodectrl("unblock " .. a.node)
+    end
+end
+
+-- text protocol deletes, a.pipelines (default 1) per call, as a typical
+-- ASCII client sends them. Writes the command itself: mcs.delete() builds
+-- "dele<key>" (it advances 4 bytes past "delete ").
+function runner_textdelete(a)
+    local prefix = a.prefix
+    local total_keys = a.total_keys
+    local pipelines = a.pipelines or 1
+    local res = mcs.res_new()
+
+    return function()
+        for i=1,pipelines do
+            mcs.write("delete " .. prefix .. math.random(total_keys) .. "\r\n")
+        end
+        mcs.flush()
+        for i=1,pipelines do
+            mcs.read(res)
+            if not (mcs.res_startswith(res, "NOT_FOUND") or mcs.res_startswith(res, "DELETED")) then
+                print("unexpected delete response: " .. mcs.resline(res))
+            end
+        end
+    end
+end
+
 function runner_delay(a)
     local node = a.node
     print("delay:", a._c)

@@ -9,8 +9,24 @@ local S_ALL_TIMEOUT <const> = 2
 local SLOW_RELOAD_FILE <const> = "/tmp/slowreload"
 local SLOW_RELOAD_SECS <const> = 1.5
 
+-- "node-ctrl.sh badreload <host> <phase>" writes "pools" or "routes" here to
+-- make the next config load raise an error in that phase.
+local BAD_RELOAD_FILE <const> = "/tmp/badreload"
+
+local function bad_reload(phase)
+    local f = io.open(BAD_RELOAD_FILE, "r")
+    if f then
+        local want = f:read("l")
+        f:close()
+        if want == phase then
+            error("forced config error in mcp_config_" .. phase)
+        end
+    end
+end
+
 function mcp_config_pools()
     local srv = mcp.backend
+    bad_reload("pools")
 
     local slow = io.open(SLOW_RELOAD_FILE, "r")
     if slow then
@@ -287,6 +303,7 @@ function gc_gen(rctx, arg)
 end
 
 function mcp_config_routes(conf)
+    bad_reload("routes")
     local f_cluster = new_basic_factory({ list = { conf.cluster }, name = "cluster" }, direct_gen)
     local f_wcluster = new_basic_factory({ list = { conf.wcluster }, name = "wcluster" }, direct_gen)
     local f_ccluster = new_basic_factory({ list = { conf.ccluster }, name = "ccluster" }, direct_gen)

@@ -40,6 +40,10 @@ elif [ $1 == "slowreload" ] ; then
     lxc exec $host -- touch /tmp/slowreload
 elif [ $1 == "fastreload" ] ; then
     lxc exec $host -- rm -f /tmp/slowreload
+elif [ $1 == "badreload" ] ; then
+    lxc exec $host -- sh -c "echo $3 > /tmp/badreload"
+elif [ $1 == "goodreload" ] ; then
+    lxc exec $host -- rm -f /tmp/badreload
 elif [ $1 == "reload" ] ; then
     lxc exec mc-proxy -- bash -c 'kill -SIGHUP `cat /tmp/memcached.pid`'
 fi
