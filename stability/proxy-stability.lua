@@ -31,8 +31,9 @@ function mcp_config_pools()
     local slow = io.open(SLOW_RELOAD_FILE, "r")
     if slow then
         slow:close()
-        local stop = os.clock() + SLOW_RELOAD_SECS
-        while os.clock() < stop do end
+        -- wall clock: os.clock() is process CPU time, which runs several
+        -- times faster than real time while the workers are busy
+        os.execute("sleep " .. SLOW_RELOAD_SECS)
     end
 
     mcp.add_stat(S_NEAR_TIMEOUT, "read_timeout")
