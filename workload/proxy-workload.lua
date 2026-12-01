@@ -6,8 +6,8 @@
 --
 -- Loaded by routelib: memcached -o proxy_config=routelib.lua,proxy_arg=<this>
 -- Needs a routelib with route_allasync registered (memcached-proxylibs #23)
--- and its retry option (#24). max_pending (#25) is only set when memcached
--- has mcp.active_requests().
+-- and its retry option (#24). max_pending (#25, needs mcp.active_requests())
+-- is set by ../workload-bp/proxy-workload-bp.lua.
 
 require("nodes")
 
@@ -36,8 +36,10 @@ local fanout = {
     -- shorter than the partition in tests.lua, so some children are dropped
     retry = { retry_for = 30, max_inflight = 20000 },
 }
-if mcp.active_requests then
-    fanout.max_pending = 5000
+-- mcp.active_requests() only exists in the worker VMs, so the config can't
+-- detect it; workload-bp sets this global.
+if WORKLOAD_MAX_PENDING then
+    fanout.max_pending = WORKLOAD_MAX_PENDING
     fanout.pending_wait = 0.05
 end
 
