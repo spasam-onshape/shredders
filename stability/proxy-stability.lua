@@ -258,6 +258,10 @@ end
 -- running in the background, like routelib's route_allasync. With
 -- max_pending set and mcp.active_requests() available, wait for the children
 -- (briefly) instead while the worker has too many requests in flight.
+-- Quiet meta requests (q flag) wait for the children and return the real
+-- result: the null response for ms is NS, which quiet mode doesn't hide, so a
+-- client pipelining quiet sets (the warmer) would get an NS per set, never
+-- read them, and stall with the proxy.
 function async_gen(rctx, arg)
     local t = arg.t
     local c = arg.c
@@ -268,6 +272,10 @@ function async_gen(rctx, arg)
 
     return function(r)
         rctx:enqueue(r, t)
+        if r:has_flag("q") then
+            rctx:wait_cond(c, mcp.WAIT_ANY)
+            return rctx:res_any(t[1])
+        end
         if max_pending and active and active() > max_pending then
             rctx:wait_cond(c, mcp.WAIT_ANY, 0.05)
         else
